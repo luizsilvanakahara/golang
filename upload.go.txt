@@ -1,0 +1,57 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+)
+
+const uploadDir = "./uploads"
+
+func main() {
+	// Cria pasta de uploads se não existir
+	os.MkdirAll(uploadDir, os.ModePerm)
+
+	http.HandleFunc("/upload", uploadHandler)
+
+	fmt.Println("Servidor rodando em http://localhost:8080")
+	http.ListenAndServe(":8080", nil)
+}
+
+func uploadHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Método não permitido", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// Limite de 10MB
+	r.ParseMultipartForm(10 << 20)
+
+	file, handler, err := r.FormFile("file")
+	if err != nil {
+		http.Error(w, "Erro ao ler arquivo", http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+
+	// Cria arquivo no servidor
+	filePath := filepath.Join(uploadDir, handler.Filename)
+	dst, err := os.Create(filePath)
+	if err != nil {
+		http.Error(w, "Erro ao salvar arquivo", http.StatusInternalServerError)
+		return
+	}
+	defer dst.Close()
+
+	// Copia conteúdo
+	_, err = io.Copy(dst, file)
+	if err != nil {
+		http.Error(w, "Erro ao copiar arquivo", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w, "Arquivo enviado com sucesso: %s", handler.Filename)
+}

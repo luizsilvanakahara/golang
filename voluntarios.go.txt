@@ -1,0 +1,133 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// Estrutura do voluntário
+type Voluntario struct {
+	ID        int    `json:"id"`
+	Nome      string `json:"nome"`
+	Comite    string `json:"comite"`
+	Cidade    string `json:"cidade"`
+	AnoEntrada int   `json:"anoEntrada"`
+	Cargo     string `json:"cargo"`
+}
+
+var (
+	voluntarios = make(map[int]Voluntario)
+	idCounter   = 1
+	mutex       sync.Mutex
+)
+
+func main() {
+	http.HandleFunc("/voluntarios", voluntariosHandler)
+	http.HandleFunc("/voluntarios/", voluntarioByIDHandler)
+
+	fmt.Println("Servidor rodando em http://localhost:8080")
+	http.ListenAndServe(":8080", nil)
+}
+
+// CRUD geral
+func voluntariosHandler(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		listarVoluntarios(w)
+	case http.MethodPost:
+		criarVoluntario(w, r)
+	default:
+		http.Error(w, "Método não permitido", http.StatusMethodNotAllowed)
+	}
+}
+
+// CRUD por ID
+func voluntarioByIDHandler(w http.ResponseWriter, r *http.Request) {
+	idStr := strings.TrimPrefix(r.URL.Path, "/voluntarios/")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "ID inválido", http.StatusBadRequest)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		buscarVoluntario(w, id)
+	case http.MethodPut:
+		atualizarVoluntario(w, r, id)
+	case http.MethodDelete:
+		deletarVoluntario(w, id)
+	default:
+		http.Error(w, "Método não permitido", http.StatusMethodNotAllowed)
+	}
+}
+
+// CREATE
+func criarVoluntario(w http.ResponseWriter, r *http.Request) {
+	var v Voluntario
+	json.NewDecoder(r.Body).Decode(&v)
+
+	mutex.Lock()
+	v.ID = idCounter
+	idCounter++
+	voluntarios[v.ID] = v
+	mutex.Unlock()
+
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(v)
+}
+
+// READ ALL
+func listarVoluntarios(w http.ResponseWriter) {
+	lista := []Voluntario{}
+	for _, v := range voluntarios {
+		lista = append(lista, v)
+	}
+	json.NewEncoder(w).Encode(lista)
+}
+
+// READ BY ID
+func buscarVoluntario(w http.ResponseWriter, id int) {
+	v, ok := voluntarios[id]
+	if !ok {
+		http.Error(w, "Não encontrado", http.StatusNotFound)
+		return
+	}
+	json.NewEncoder(w).Encode(v)
+}
+
+// UPDATE
+func atualizarVoluntario(w http.ResponseWriter, r *http.Request, id int) {
+	var v Voluntario
+	json.NewDecoder(r.Body).Decode(&v)
+
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	if _, ok := voluntarios[id]; !ok {
+		http.Error(w, "Não encontrado", http.StatusNotFound)
+		return
+	}
+
+	v.ID = id
+	voluntarios[id] = v
+	json.NewEncoder(w).Encode(v)
+}
+
+// DELETE
+func deletarVoluntario(w http.ResponseWriter, id int) {
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	if _, ok := voluntarios[id]; !ok {
+		http.Error(w, "Não encontrado", http.StatusNotFound)
+		return
+	}
+
+	delete(voluntarios, id)
+	w.WriteHeader(http.StatusNoContent)
+}
